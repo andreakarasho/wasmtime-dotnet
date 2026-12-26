@@ -89,6 +89,7 @@ public unsafe class ComponentInstance
         }
 
         InCall = true;
+        var results = ComponentCallResultsInternal.Rent();
 
         try
         {
@@ -98,10 +99,7 @@ public unsafe class ComponentInstance
             if (_store.Disposed) throw new ObjectDisposedException(nameof(Store));
 #endif
 
-            var results = ComponentCallResultsInternal.ThreadInstance;
             results.Initialize(resultCount, function.Function, _store.Context, this);
-
-            ComponentBorrowTracker.BeginCall();
 
             fixed (ComponentValue* resultsPtr = results.Array)
             {
@@ -121,10 +119,8 @@ public unsafe class ComponentInstance
         }
         catch
         {
-            // Reset the thread-static instance so it's not left dirty for the next call.
             // Don't call Dispose (which invokes post_return) since the call itself failed.
-            ComponentCallResultsInternal.ThreadInstance.Reset();
-            ComponentBorrowTracker.AbortCall();
+            results.Return();
             InCall = false;
             throw;
         }

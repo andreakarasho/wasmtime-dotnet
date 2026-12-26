@@ -88,7 +88,7 @@ public class VariantHostWriter(WitPackageNameVersion package, string name, Equat
             sb.Append("global::");
             package.PackageName.WritePath(sb);
             sb.Append('.').Append(name).Append("Helper.ToByteVector(");
-            sb.Append(paramKey).Append("), null, copyDiscriminant: false)");
+            sb.Append(paramKey).Append("), null, copyDiscriminant: true)");
         }
         else
         {
@@ -107,7 +107,8 @@ public class VariantHostWriter(WitPackageNameVersion package, string name, Equat
                 if (caseItem.Type != null)
                 {
                     sb.Append("(global::Wasmtime.ComponentValue?)(");
-                    caseItem.Type.HostWriter.WriteComponentValue(sb, $"{paramKey}.{caseName}Payload", ignoreDispose: true, resolver, externallyOwned);
+                    // externallyOwned: true — Wasmtime frees a payload whole, so it must not hold the names we keep.
+                    caseItem.Type.HostWriter.WriteComponentValue(sb, $"{paramKey}.{caseName}Payload", ignoreDispose: true, resolver, externallyOwned: true);
                     sb.Append(')');
                 }
                 else

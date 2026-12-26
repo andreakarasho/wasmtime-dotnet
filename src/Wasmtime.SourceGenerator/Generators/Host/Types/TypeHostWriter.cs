@@ -34,7 +34,7 @@ public class TypeHostWriter(WitTypeKind kind)
             WitTypeKind.S64 => "long",
             WitTypeKind.F32 => "float",
             WitTypeKind.F64 => "double",
-            WitTypeKind.Char => "char",
+            WitTypeKind.Char => "global::System.Text.Rune",
             WitTypeKind.String => "string",
             _ => throw new NotSupportedException($"C# type mapping is not supported for WIT type kind '{kind}'"),
         });
@@ -124,7 +124,7 @@ public class TypeHostWriter(WitTypeKind kind)
             WitTypeKind.S64 => "ToInt64",
             WitTypeKind.F32 => "ToFloat",
             WitTypeKind.F64 => "ToDouble",
-            WitTypeKind.Char => "ToChar",
+            WitTypeKind.Char => "ToRune",
             WitTypeKind.String => "ToStringValue",
             _ => throw new NotSupportedException($"Return type '{kind}' is not supported.")
         });

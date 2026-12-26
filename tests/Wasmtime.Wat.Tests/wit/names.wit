@@ -1,0 +1,25 @@
+package tests:names@0.1.0;
+
+interface host {
+    enum color { red, green }
+    flags permission { read, write }
+    variant shape { dot, line }
+    record point { x: u32, y: u32 }
+
+    get-color: func() -> color;
+    get-permission: func() -> permission;
+    get-shape: func() -> shape;
+    echo: func(c: char) -> char;
+}
+
+world names {
+    use host.{color, point};
+    import host;
+
+    export color: func() -> u32;
+    export permission: func() -> u32;
+    export shape: func() -> u32;
+    export maybe-color: func(c: option<color>) -> u32;
+    export maybe-point: func(p: option<point>) -> u32;
+    export echo-char: func(c: char) -> char;
+}

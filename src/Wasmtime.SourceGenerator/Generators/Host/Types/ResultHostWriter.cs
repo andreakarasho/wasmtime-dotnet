@@ -106,7 +106,8 @@ public class ResultHostWriter(WitType? okType, WitType? errType) : TypeHostWrite
         }
 
         sb.Append("(global::Wasmtime.ComponentValue?)(");
-        armType.HostWriter.WriteComponentValue(sb, valueExpr, ignoreDispose: true, resolver, externallyOwned);
+        // externallyOwned: true — Wasmtime frees a payload whole, so it must not hold the names we keep.
+        armType.HostWriter.WriteComponentValue(sb, valueExpr, ignoreDispose: true, resolver, externallyOwned: true);
         sb.Append(')');
     }
 }

@@ -173,8 +173,14 @@ public struct ComponentValue : IDisposable
     /// Initializes a new instance of the <see cref="ComponentValue"/> struct with a <see cref="char"/> value.
     /// </summary>
     /// <param name="value">The <see cref="char"/> value.</param>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a surrogate: half of a character, which no component accepts.</exception>
     public ComponentValue(char value)
     {
+        if (char.IsSurrogate(value))
+        {
+            throw new ArgumentException("A surrogate is no character of its own.", nameof(value));
+        }
+
         _val.kind = 11;
         _val.of.character = value;
     }
@@ -296,6 +302,18 @@ public struct ComponentValue : IDisposable
     /// <returns>A <see cref="ComponentValue"/> representing the char.</returns>
     public static ComponentValue CreateChar(char value) => new(value);
 
+#if NET
+    /// <summary>
+    /// Creates a <see cref="ComponentValue"/> from any character, also one that takes two <see cref="char"/>s.
+    /// </summary>
+    public static ComponentValue CreateChar(System.Text.Rune value)
+    {
+        var val = new wasmtime_component_val { kind = 11 };
+        val.of.character = (uint)value.Value;
+        return new ComponentValue(val, externallyOwned: true);
+    }
+#endif
+
     /// <summary>
     /// Creates a <see cref="ComponentValue"/> from a <see cref="string"/> value.
     /// </summary>
@@ -322,7 +340,7 @@ public struct ComponentValue : IDisposable
     /// </summary>
     /// <typeparam name="T">The enum type.</typeparam>
     /// <param name="value">The enum value.</param>
-    /// <param name="toBytes">A function pointer to convert the enum to a <see cref="ByteVector"/>.</param>
+    /// <param name="toBytes">A function pointer to convert the enum to a <see cref="ByteVector"/>, which is copied.</param>
     /// <returns>A <see cref="ComponentValue"/> representing the enum.</returns>
     public static unsafe ComponentValue CreateEnum<T>(
         T value,
@@ -331,7 +349,7 @@ public struct ComponentValue : IDisposable
         var bytes = toBytes(value);
         var val = new wasmtime_component_val();
         val.kind = 17;
-        val.of.enumeration = bytes.Value;
+        val.of.enumeration = new ByteVector(bytes).Value;
 
         return new ComponentValue(val, externallyOwned: false);
     }
@@ -341,7 +359,7 @@ public struct ComponentValue : IDisposable
     /// </summary>
     /// <typeparam name="T">The enum type.</typeparam>
     /// <param name="value">The enum value.</param>
-    /// <param name="toBytes">A function pointer to convert the enum to a <see cref="ByteVector"/>.</param>
+    /// <param name="toBytes">A function pointer to convert the enum to a <see cref="ByteVector"/>, which is copied.</param>
     /// <param name="expand">Expands the enum to its constituent values.</param>
     /// <returns>A <see cref="ComponentValue"/> representing the enum.</returns>
     public static unsafe ComponentValue CreateFlags<T>(
@@ -362,7 +380,7 @@ public struct ComponentValue : IDisposable
             for (var i = 0; i < count; i++)
             {
                 var bytes = toBytes(values[i]);
-                builder[i] = bytes;
+                builder[i] = new ByteVector(bytes);
             }
 
             val.of.flags = builder.Value;
@@ -440,8 +458,22 @@ public struct ComponentValue : IDisposable
     public readonly char ToChar()
     {
         if (_val.kind != 11) ThrowInvalidKind(_val.kind, "Char");
+        if (_val.of.character > char.MaxValue)
+        {
+            throw new InvalidOperationException($"U+{_val.of.character:X} does not fit into one char.");
+        }
+
         return (char)_val.of.character;
     }
+
+#if NET
+    /// <summary>The character, also one that takes two <see cref="char"/>s.</summary>
+    public readonly System.Text.Rune ToRune()
+    {
+        if (_val.kind != 11) ThrowInvalidKind(_val.kind, "Rune");
+        return new System.Text.Rune((uint)_val.of.character);
+    }
+#endif
 
     public readonly string ToStringValue()
     {
@@ -680,6 +712,7 @@ public struct ComponentValue : IDisposable
         wasmtime_component_resource_host_t* hostRes;
         var error = wasmtime_component_resource_any_to_host(context.Handle, _val.of.resource, &hostRes);
         WasmtimeException.ThrowIfError(error);
+        ComponentBorrowTracker.Closed(_val.of.resource);
         var rep = wasmtime_component_resource_host_rep(hostRes);
         wasmtime_component_resource_host_delete(hostRes);
         return rep;
@@ -689,29 +722,8 @@ public struct ComponentValue : IDisposable
     /// Extracts the host representation and drops the underlying resource handle.
     /// Intended for use by [resource-drop] imports to clear the wasmtime handle table.
     /// </summary>
-    public readonly unsafe uint ToResourceRepAndDrop(StoreContext context)
-    {
-        // Borrow handles may arrive as plain u32 from the native layer
-        if (_val.kind == 6)
-        {
-            return _val.of.u32;
-        }
-
-        if (_val.kind != 21) ThrowInvalidKind(_val.kind, "Resource");
-        wasmtime_component_resource_host_t* hostRes;
-        var error = wasmtime_component_resource_any_to_host(context.Handle, _val.of.resource, &hostRes);
-        WasmtimeException.ThrowIfError(error);
-        var rep = wasmtime_component_resource_host_rep(hostRes);
-        wasmtime_component_resource_host_delete(hostRes);
-
-        if (_val.of.resource != null)
-        {
-            var dropError = wasmtime_component_resource_any_drop(context.Handle, _val.of.resource);
-            WasmtimeException.ThrowIfError(dropError);
-        }
-
-        return rep;
-    }
+    /// <remarks>The conversion takes the handle out of that table already, so it is all there is to do.</remarks>
+    public readonly uint ToResourceRepAndDrop(StoreContext context) => ToResourceRep(context);
 
     /// <summary>
     /// Extracts the host representation (u32 handle) from a resource ComponentValue.
@@ -825,8 +837,7 @@ public struct ComponentValue : IDisposable
     /// </para>
     /// <para>
     /// No-op for resource handles (kind 21): an owned resource returned from an export is retained
-    /// by its generated wrapper class and dropped there, and borrowed resources are released by
-    /// <see cref="ComponentBorrowTracker"/> — deleting them here would double-free.
+    /// by its generated wrapper class and dropped there — deleting it here would double-free.
     /// </para>
     /// </summary>
     internal unsafe void FreeReturned()
@@ -842,9 +853,9 @@ public struct ComponentValue : IDisposable
     }
 
     /// <summary>
-    /// Frees a value whose whole tree the embedder allocated natively, record field and
-    /// enum case names included (as wasmtime does for a result) — e.g. one built for a
-    /// result but passed as a call argument instead. <see cref="Dispose()"/> keeps names.
+    /// Frees a value whose whole tree the embedder allocated natively, record field
+    /// names included (as wasmtime does for a result) — e.g. one built for a
+    /// result but passed as a call argument instead. <see cref="Dispose()"/> keeps those names.
     /// </summary>
     public void DisposeOwned() => FreeReturned();
 
@@ -915,7 +926,7 @@ public struct ComponentValue : IDisposable
                 DecrementActiveCount();
                 break;
             case 17:
-                // Enums are not disposed since the values are cached and reused (constants).
+                new ByteVector(val.of.enumeration).Dispose();
                 DecrementActiveCount();
                 break;
             case 18:
@@ -933,7 +944,7 @@ public struct ComponentValue : IDisposable
                 DecrementActiveCount();
                 break;
             case 20:
-                new FlagsBuilder(val.of.flags).Dispose();
+                new FlagsBuilder(val.of.flags, disposeValues: true).Dispose();
                 DecrementActiveCount();
                 break;
             case 21:
