@@ -18,6 +18,10 @@ public sealed unsafe class Engine : IDisposable
         if (HasShadowStacks())
             wasmtime_config_signals_based_traps_set(config, false);
 
+        // For the async components of WASI 0.3, which are not supported here. On by default, it makes
+        // an empty call into a component take twice as long.
+        wasmtime_config_concurrency_support_set(config, false);
+
         Handle = wasm_engine_new_with_config(config);
     }
 
