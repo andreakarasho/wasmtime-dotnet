@@ -8,7 +8,15 @@ public sealed unsafe class Engine : IDisposable
 {
     internal wasm_engine_t* Handle;
 
-    public Engine()
+    public Engine() : this(epochInterruption: false)
+    {
+    }
+
+    /// <param name="epochInterruption">
+    /// Lets guest code be interrupted: a call traps once <see cref="IncrementEpoch"/> has been called as often as
+    /// <see cref="Store.SetEpochDeadline"/> of its store allows. Every store then needs a deadline before its first call.
+    /// </param>
+    public Engine(bool epochInterruption)
     {
         var config = wasm_config_new();
 
@@ -22,7 +30,16 @@ public sealed unsafe class Engine : IDisposable
         // an empty call into a component take twice as long.
         wasmtime_config_concurrency_support_set(config, false);
 
+        wasmtime_config_epoch_interruption_set(config, epochInterruption);
+
         Handle = wasm_engine_new_with_config(config);
+    }
+
+    /// <summary>Moves the epoch of the engine on by one. Any thread may call it, also while guests run.</summary>
+    public void IncrementEpoch()
+    {
+        wasmtime_engine_increment_epoch(Handle);
+        GC.KeepAlive(this);
     }
 
     // On Windows an .exe of .NET 9 or later has them if the CPU does, but for CETCompat=false.

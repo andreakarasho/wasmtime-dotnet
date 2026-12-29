@@ -21,6 +21,26 @@ public sealed unsafe class Store : IDisposable
         Context = wasmtime_store_context(Handle);
     }
 
+    /// <summary>
+    /// Guest code of this store traps after this many more calls of <see cref="Engine.IncrementEpoch"/>. Only for an engine
+    /// with epoch interruption.
+    /// </summary>
+    public void SetEpochDeadline(ulong ticksBeyondCurrent)
+    {
+        wasmtime_context_set_epoch_deadline(Context, ticksBeyondCurrent);
+    }
+
+    /// <summary>
+    /// Limits what guests of this store get from now on; null leaves the default of Wasmtime. What would grow past a limit
+    /// is refused, which the guest sees, and what would be created past one fails the instantiation.
+    /// </summary>
+    /// <param name="memorySize">Bytes of each linear memory.</param>
+    /// <param name="tableElements">Elements of each table.</param>
+    public void SetLimits(long? memorySize = null, long? tableElements = null, long? instances = null, long? tables = null, long? memories = null)
+    {
+        wasmtime_store_limiter(Handle, memorySize ?? -1, tableElements ?? -1, instances ?? -1, tables ?? -1, memories ?? -1);
+    }
+
     internal bool IsWasiP2Added => _wasiP2Config != null;
 
     public void AddWasiP2(bool inheritStdin = false, bool inheritStdout = false, bool inheritStderr = false,
