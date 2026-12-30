@@ -39,7 +39,6 @@ internal unsafe class ComponentExport
         nuint nresults)
     {
         var args = new ComponentCallResults(argsPtr, (int)nargs);
-        ComponentBorrowTracker.TrackArgs(argsPtr, (int)nargs);
 
         string? errorMessage = null;
 
@@ -50,6 +49,7 @@ internal unsafe class ComponentExport
             ref var function = ref functions[id];
             if (function.Function != null)
             {
+                var borrows = ComponentBorrowTracker.Enter(argsPtr, (int)nargs);
                 try
                 {
                     function.Function(function.State, args, (ComponentValue*)resultsPtr, new StoreContext(context));
@@ -57,6 +57,10 @@ internal unsafe class ComponentExport
                 catch (Exception ex)
                 {
                     errorMessage = ex.Message;
+                }
+                finally
+                {
+                    ComponentBorrowTracker.Exit(context, borrows);
                 }
             }
             else

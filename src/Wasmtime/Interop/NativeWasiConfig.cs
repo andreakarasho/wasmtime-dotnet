@@ -30,8 +30,8 @@ namespace Wasmtime.Interop
             nuint argc,
             [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPStr)] string[] argv);
 
-        // Grants the guest WASI filesystem access to a host directory. perms are
-        // bitmasks: WASMTIME_WASI_DIR/FILE_PERMS_READ = 1, _WRITE = 2.
+        // Grants the guest WASI filesystem access to a host directory: to read, and with
+        // fsMutable to write too.
         [DllImport("wasmtime", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.I1)]
         internal static extern bool wasi_config_preopen_dir(
@@ -46,7 +46,6 @@ namespace Wasmtime.Interop
             [MarshalAs(UnmanagedType.LPUTF8Str)] string hostPath,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string guestPath,
 #endif
-            nuint dirPerms,
-            nuint filePerms);
+            [MarshalAs(UnmanagedType.I1)] bool fsMutable);
     }
 }

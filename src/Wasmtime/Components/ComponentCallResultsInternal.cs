@@ -5,11 +5,12 @@ namespace Wasmtime;
 
 internal unsafe class ComponentCallResultsInternal : IDisposable
 {
-    [ThreadStatic] private static ComponentCallResultsInternal? _cachedInstance;
+    // Those of the thread that no call uses. A host function may call another component, so a
+    // call needs one of its own while the outer call has not returned.
+    [ThreadStatic] private static ComponentCallResultsInternal? _free;
+    private ComponentCallResultsInternal? _nextFree;
 
-    internal static ComponentCallResultsInternal ThreadInstance => _cachedInstance ??= new ComponentCallResultsInternal();
-
-    // Reused per-thread; grows only when a call returns more results than the current capacity.
+    // Reused; grows only when a call returns more results than the current capacity.
     public ComponentValue[] Array;
     private wasmtime_component_func _func;
     private wasmtime_context* _context;
@@ -24,13 +25,21 @@ internal unsafe class ComponentCallResultsInternal : IDisposable
 
     public int Length { get; private set; }
 
-    internal void Initialize(int count, wasmtime_component_func func, wasmtime_context* context, ComponentInstance instance)
+    internal static ComponentCallResultsInternal Rent()
     {
-        if (_instance is not null)
+        var results = _free;
+        if (results is null)
         {
-            throw new InvalidOperationException("This instance is already in use.");
+            return new ComponentCallResultsInternal();
         }
 
+        _free = results._nextFree;
+        results._nextFree = null;
+        return results;
+    }
+
+    internal void Initialize(int count, wasmtime_component_func func, wasmtime_context* context, ComponentInstance instance)
+    {
         // Guard against buffer overflow when wasmtime writes `count` results into Array;
         // grow on demand (reused afterwards) rather than capping.
         if (count > Array.Length)
@@ -45,18 +54,20 @@ internal unsafe class ComponentCallResultsInternal : IDisposable
     }
 
     /// <summary>
-    /// Resets this instance without calling post_return or clearing the reentrancy flag.
+    /// Gives this instance back without calling post_return or clearing the reentrancy flag.
     /// Used when the function call itself failed (error from wasmtime_component_func_call)
-    /// so post_return should not be called, but the thread-static state must be cleaned up.
+    /// so post_return should not be called.
     /// The caller is responsible for clearing the reentrancy flag separately.
     /// </summary>
-    internal void Reset()
+    internal void Return()
     {
         System.Array.Clear(Array, 0, Length);
         _instance = null;
         _context = null;
         _func = default;
         Length = 0;
+        _nextFree = _free;
+        _free = this;
     }
 
     public void Dispose()
@@ -66,8 +77,6 @@ internal unsafe class ComponentCallResultsInternal : IDisposable
             throw new ObjectDisposedException(nameof(ComponentCallResultsInternal));
         }
 
-        ComponentBorrowTracker.EndCall(_context);
-
         fixed (wasmtime_component_func* ptr = &_func)
         {
             wasmtime_component_func_post_return(ptr, _context);
@@ -76,19 +85,13 @@ internal unsafe class ComponentCallResultsInternal : IDisposable
         // Free the host-side copies wasmtime lowered into the embedder-owned results array.
         // post_return (above) only reclaims guest buffers, so without this every composite return
         // (string/list/record/tuple/variant/flags/option/result) leaks. Resource handles are
-        // skipped inside FreeReturned (retained by wrappers / released by the borrow tracker).
+        // skipped inside FreeReturned (retained by wrappers).
         for (var i = 0; i < Length; i++)
         {
             Array[i].FreeReturned();
         }
 
-        System.Array.Clear(Array, 0, Length);
-
-        _instance = null;
-        _context = null;
-        _func = default;
-        Length = 0;
-
+        Return();
         instance.InCall = false;
     }
 }

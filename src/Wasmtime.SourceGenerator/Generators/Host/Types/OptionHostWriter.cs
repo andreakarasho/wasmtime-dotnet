@@ -58,7 +58,8 @@ public class OptionHostWriter(WitType elementType) : TypeHostWriter(WitTypeKind.
 
         sb.Append("global::Wasmtime.ComponentValue.CreateOption(");
         sb.Append(paramKey).Append(" != null ? ");
-        elementType.HostWriter.WriteComponentValue(sb, valueKey, ignoreDispose: true, resolver, externallyOwned);
+        // externallyOwned: true — Wasmtime frees a payload whole, so it must not hold the names we keep.
+        elementType.HostWriter.WriteComponentValue(sb, valueKey, ignoreDispose: true, resolver, externallyOwned: true);
         sb.Append(" : (global::Wasmtime.ComponentValue?)null)");
     }
 

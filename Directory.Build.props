@@ -2,7 +2,7 @@
   <PropertyGroup>
     <WasmtimePackagePrefix>GerardSmit.Wasmtime</WasmtimePackagePrefix>
     <DevBuild>false</DevBuild>
-    <WasmtimeVersion>39.0.2</WasmtimeVersion>
+    <WasmtimeVersion>48.0.12</WasmtimeVersion>
     <WasmtimePackageVersion>$(WasmtimeVersion)-alpha.7</WasmtimePackageVersion>
   </PropertyGroup>
 </Project>

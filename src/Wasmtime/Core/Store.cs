@@ -21,6 +21,26 @@ public sealed unsafe class Store : IDisposable
         Context = wasmtime_store_context(Handle);
     }
 
+    /// <summary>
+    /// Guest code of this store traps after this many more calls of <see cref="Engine.IncrementEpoch"/>. Only for an engine
+    /// with epoch interruption.
+    /// </summary>
+    public void SetEpochDeadline(ulong ticksBeyondCurrent)
+    {
+        wasmtime_context_set_epoch_deadline(Context, ticksBeyondCurrent);
+    }
+
+    /// <summary>
+    /// Limits what guests of this store get from now on; null leaves the default of Wasmtime. What would grow past a limit
+    /// is refused, which the guest sees, and what would be created past one fails the instantiation.
+    /// </summary>
+    /// <param name="memorySize">Bytes of each linear memory.</param>
+    /// <param name="tableElements">Elements of each table.</param>
+    public void SetLimits(long? memorySize = null, long? tableElements = null, long? instances = null, long? tables = null, long? memories = null)
+    {
+        wasmtime_store_limiter(Handle, memorySize ?? -1, tableElements ?? -1, instances ?? -1, tables ?? -1, memories ?? -1);
+    }
+
     internal bool IsWasiP2Added => _wasiP2Config != null;
 
     public void AddWasiP2(bool inheritStdin = false, bool inheritStdout = false, bool inheritStderr = false,
@@ -36,14 +56,11 @@ public sealed unsafe class Store : IDisposable
         // WASI defaults to an empty argv; the .NET wasi startup needs argv[0].
         wasi_config_set_argv(cfg, 1, new[] { "guest" });
 
-        // Dir + file perms bitmask: READ=1, WRITE=2.
-        const nuint read = 1, readWrite = 3;
-
         if (preopenDirs != null)
         {
             // Read-only grant — e.g. the UO data dir (the guest only reads asset files).
             foreach (var (host, guest) in preopenDirs)
-                wasi_config_preopen_dir(cfg, host, guest, read, read);
+                wasi_config_preopen_dir(cfg, host, guest, fsMutable: false);
         }
 
         if (writableDirs != null)
@@ -51,7 +68,7 @@ public sealed unsafe class Store : IDisposable
             // Read+write grant — e.g. the guest's config dir (settings/profile/gumps
             // persistence). Scope this to a dedicated dir, never the whole filesystem.
             foreach (var (host, guest) in writableDirs)
-                wasi_config_preopen_dir(cfg, host, guest, readWrite, readWrite);
+                wasi_config_preopen_dir(cfg, host, guest, fsMutable: true);
         }
 
         wasmtime_context_set_wasi(Context, cfg);
